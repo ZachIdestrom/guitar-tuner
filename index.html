@@ -238,7 +238,7 @@ let a4 = 440, custom = [], tuning = PRESETS[0], done = [], lock = -1, ed = null;
 let ctx, stream, src, analyser, timer = 0, busy = false, started = false;
 const buf = new Float32Array(8192);
 let hist = [], miss = 0, inSince = 0, fired = false, stick = -1, st = { active: false };
-let free = 0, recOn = false;
+let free = 0, cand = 0, candF = 1, recOn = false;
 const lv = [];
 let want = 0, disp = 0, toneNode = null, toneTimer = 0, toneUntil = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -310,12 +310,17 @@ function tick() {
   for (let k = 0; k < buf.length; k++) e += buf[k] * buf[k];
   const rms = Math.sqrt(e / buf.length);
   // a new pluck is louder than what came just before; only then may the reading jump to another note
-  if (lv.length && rms > 1.5 * Math.min(...lv)) free = 6; else free--;
+  if (lv.length && rms > 1.5 * Math.min(...lv)) free = 10; else free--;
   lv.push(rms);
   if (lv.length > 4) lv.shift();
   const r = detectPitch(buf, ctx.sampleRate);
   const med = () => hist.slice().sort((x, y) => x - y)[hist.length >> 1];
   let fr = r && r.freq, near = false;
+  if (r) {
+    // a low string's 2nd/3rd harmonic can out-shout its fundamental: if the reading fits no target but half or a third of it does, use that
+    const off = f => Math.min(...(lock < 0 ? tuning.notes : [tuning.notes[lock]]).map(n => Math.abs(1200 * Math.log2(f / hz(n)))));
+    if (off(fr) > 120) for (const k of [2, 3]) if (off(fr / k) < 60) { fr /= k; break; }
+  }
   if (r && st.active) {
     const m = med();
     // fading string: overtones outlast the fundamental, so fold a 2x/3x/4x reading back down
@@ -323,9 +328,11 @@ function tick() {
     near = Math.abs(1200 * Math.log2(fr / m)) < 150;
   }
   // hysteresis: a tracked note may fade to lower clarity; a jump needs a clean reading and a fresh pluck
-  const ok = r && (near ? r.clarity >= 0.55 : r.clarity >= 0.8 && (!st.active || free > 0));
-  if (!ok) { if (++miss >= 9 && st.active) lose(); return; }
-  if (!st.active) free = 6;
+  const ok = r && (near ? r.clarity >= 0.75 : r.clarity >= 0.8 && (!st.active || free > 0));
+  // a new note must read the same 3 frames running: pluck attacks throw one-frame misreads
+  if (ok && !near) { cand = Math.abs(1200 * Math.log2(fr / candF)) < 50 ? cand + 1 : 1; candF = fr; } else cand = 0;
+  if (!ok || (!near && cand < 3)) { if (++miss >= 9 && st.active) lose(); return; }
+  if (!st.active) free = 10;
   if (!near) hist.length = 0;
   miss = 0;
   hist.push(fr);
