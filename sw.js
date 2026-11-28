@@ -1,4 +1,4 @@
-const VERSION = 'tuner-v4'; // bump to ship an update
+const VERSION = 'tuner-v5';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -14,8 +14,15 @@ self.addEventListener('activate', e => {
   );
 });
 
-// ignoreSearch: shared-tuning links (?t=...&n=...) must still hit the cached shell offline
+// Network-first so updates show on the next open; the cache is the offline fallback.
+// Query stripped/ignored: shared-tuning links (?t=...&n=...) must still hit the cached shell offline.
+// shortcut: no fetch timeout, so a stalled connection waits on the network; add one if that bites.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+  e.respondWith(
+    fetch(e.request).then(r => {
+      if (r.ok) { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request.url.split('?')[0], c)); }
+      return r;
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+  );
 });

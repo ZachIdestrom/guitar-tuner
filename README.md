@@ -24,4 +24,6 @@ Open the site in Safari, tap Share, then "Add to Home Screen".
 
 ## Ship an update
 
-Offline caching is cache-first, so edits will not show up until you bump `VERSION` in `sw.js` (for example `tuner-v1` to `tuner-v2`) and redeploy. Old caches are deleted on activate. Reload twice, or reopen the app, to pick it up.
+Push to `main`. The service worker is network-first, so the next open with a connection shows the new version; the cached copy is only used offline. Bump `VERSION` in `sw.js` only if you add or rename files.
+
+Add `?rec` to the URL to record what the mic hears (debug aid): Stop recording, then Share recording.
