@@ -46,6 +46,9 @@ body.ok #note { border-color:var(--accent); box-shadow:0 0 48px -12px var(--acce
 body.ok #hint { color:var(--accent); }
 #cents { text-align:center; color:var(--dim); font-size:14px; min-height:1.4em; margin-top:-14px; font-variant-numeric:tabular-nums; }
 
+#capobar { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:12px; color:var(--dim); }
+#capobar button { padding:6px 16px; }
+#capo { min-width:8ch; text-align:center; font-weight:600; }
 #strings { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; }
 .str { position:relative; padding:18px 0; border-radius:16px; font-weight:700; font-size:clamp(14px, 4.4vw, 20px); text-align:center;
   -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
@@ -95,6 +98,7 @@ body.ok #hint { color:var(--accent); }
     <div id="hint">Play a string</div>
     <div id="cents"></div>
   </section>
+  <div id="capobar"><button id="cdn" type="button" aria-label="Capo down one fret">−</button><span id="capo" aria-live="polite"></span><button id="cup" type="button" aria-label="Capo up one fret">+</button><button id="cres" type="button">Reset</button></div>
   <div id="strings"></div>
   <div id="gate"><p id="msg"></p><button id="go" class="big" type="button">Start tuning</button></div>
 </main>
@@ -238,6 +242,7 @@ let a4 = 440, custom = [], tuning = PRESETS[0], done = [], lock = -1, ed = null;
 let ctx, stream, src, analyser, timer = 0, busy = false, started = false;
 const buf = new Float32Array(8192);
 let hist = [], miss = 0, inSince = 0, fired = false, stick = -1, st = { active: false };
+let capo = 0, tgt = []; // tgt = tuning notes shifted up by the capo fret
 let free = 0, cand = 0, candF = 1, recOn = false;
 const lv = [];
 let want = 0, disp = 0, toneNode = null, toneTimer = 0, toneUntil = 0;
@@ -263,7 +268,7 @@ const sb = [...Array(6)].map((_, i) => {
 
 function render() {
   const a = st.active;
-  const m = a ? (st.far ? st.raw : tuning.notes[st.idx]) : lock >= 0 ? tuning.notes[lock] : null;
+  const m = a ? (st.far ? st.raw : tgt[st.idx]) : lock >= 0 ? tgt[lock] : null;
   $('nn').textContent = m == null ? '–' : nm(m, tuning.flats);
   $('no').textContent = m == null ? '' : Math.floor(m / 12) - 1;
   $('stage').classList.toggle('far', a && st.far);
@@ -273,7 +278,7 @@ function render() {
   $('cents').textContent = a ? (c > 0 ? '+' : '') + c.toFixed(0) + '¢' : '';
   want = Math.max(-50, Math.min(50, c));
   sb.forEach((b, i) => {
-    const t = label(tuning.notes[i], tuning.flats);
+    const t = label(tgt[i], tuning.flats);
     b.firstChild.textContent = t;
     b.classList.toggle('done', !!done[i]);
     b.classList.toggle('lock', lock === i);
@@ -299,8 +304,19 @@ function setTuning(t) {
   tuning = t; done = []; lock = -1;
   $('tname').textContent = t.name + ' ▾';
   if (t.id) ls.set('gt.sel', t.id);
+  setCapo(capo);
+}
+function setCapo(v) {
+  capo = Math.max(0, Math.min(12, v));
+  tgt = tuning.notes.map(n => n + capo);
+  done = [];
+  $('capo').textContent = capo ? 'Capo +' + capo : 'No capo';
+  $('cres').style.visibility = capo ? '' : 'hidden';
   lose();
 }
+$('cdn').onclick = () => setCapo(capo - 1);
+$('cup').onclick = () => setCapo(capo + 1);
+$('cres').onclick = () => setCapo(0);
 
 // ---------- audio ----------
 function tick() {
@@ -318,7 +334,7 @@ function tick() {
   let fr = r && r.freq, near = false;
   if (r) {
     // a low string's 2nd/3rd harmonic can out-shout its fundamental: if the reading fits no target but half or a third of it does, use that
-    const off = f => Math.min(...(lock < 0 ? tuning.notes : [tuning.notes[lock]]).map(n => Math.abs(1200 * Math.log2(f / hz(n)))));
+    const off = f => Math.min(...(lock < 0 ? tgt : [tgt[lock]]).map(n => Math.abs(1200 * Math.log2(f / hz(n)))));
     if (off(fr) > 120) for (const k of [2, 3]) if (off(fr / k) < 60) { fr /= k; break; }
   }
   if (r && st.active) {
@@ -338,14 +354,14 @@ function tick() {
   hist.push(fr);
   if (hist.length > 5) hist.shift();
   const f = med();
-  const cents = i => 1200 * Math.log2(f / hz(tuning.notes[i]));
+  const cents = i => 1200 * Math.log2(f / hz(tgt[i]));
   const rank = i => Math.abs(cents(i)) + (done[i] ? 0.01 : 0); // tie on same note -> prefer unchecked
   let i = lock;
   if (i < 0 && st.active && !st.far && free <= 0) i = st.idx; // same pluck, same string
   else if (i < 0) {
     i = 0;
     for (let k = 1; k < 6; k++) if (rank(k) < rank(i)) i = k;
-    if (stick >= 0 && tuning.notes[stick] === tuning.notes[i]) i = stick; // keep the string just tuned until it drifts
+    if (stick >= 0 && tgt[stick] === tgt[i]) i = stick; // keep the string just tuned until it drifts
   }
   let c = cents(i), raw = 0;
   const far = lock < 0 && Math.abs(c) > 400;
@@ -376,7 +392,7 @@ function playTone(i) {
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
   // harmonics so low notes are audible on phone speakers
   o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6), Float32Array.of(0, 1, 0.7, 0.5, 0.3, 0.2)));
-  o.frequency.value = hz(tuning.notes[i]);
+  o.frequency.value = hz(tgt[i]);
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(0.35, t + 0.04);
   o.connect(g).connect(ctx.destination);
