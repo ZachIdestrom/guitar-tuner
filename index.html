@@ -221,7 +221,8 @@ const PRESETS = [
   ['All Fourths', 'Other', 'E2 A2 D3 G3 C4 F4'],
   ['FACGCE', 'Other', 'F2 A2 C3 G3 C4 E4'],
   ['DAEAC#E', 'Other', 'D2 A2 E3 A3 C#4 E4'],
-  ['Angel', 'Other', 'Bb1 F2 C3 F3 F3 C4', 1]
+  ['Angel', 'Other', 'Bb1 F2 C3 F3 F3 C4', 1],
+  ['Angel Alt', 'Other', 'C2 G2 D3 G3 G3 D4']
 ].map(([name, group, s, f], i) => ({ id: 'p' + i, name, group, notes: s.split(' ').map(toMidi), flats: !!f }));
 
 // Single validator for share URLs and localStorage: anything else is dropped.
