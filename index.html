@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guitar Tuner</title>
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tuner">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root { --bg:#0b0b0d; --panel:#16161a; --line:#2a2a30; --fg:#f2f2f4; --dim:#8a8a93; --accent:#ffb020; color-scheme:dark; }
+body.ok { --accent:#3ddc97; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+[hidden] { display:none !important; }
+html { background:var(--bg); }
+body { margin:0 auto; max-width:520px; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--bg); color:var(--fg);
+  font:16px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px 16px; cursor:pointer; touch-action:manipulation; }
+button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+input { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; width:100%; }
+
+#tname { align-self:center; margin:16px 0 4px; border-radius:999px; padding:8px 20px; font-weight:600; }
+#offer { margin:8px 16px; padding:10px 14px; border:1px solid var(--accent); border-radius:14px; display:flex; gap:8px; align-items:center; }
+#offer span { flex:1; overflow-wrap:anywhere; }
+#stage { flex:1; position:relative; display:flex; flex-direction:column; padding:8px 16px 16px; min-height:0; }
+#disp { flex:1; display:flex; flex-direction:column; justify-content:center; gap:20px; }
+#note { border-radius:44px; background:var(--panel); border:1px solid var(--line); padding:28px 0 22px; text-align:center; font-weight:700;
+  font-size:clamp(84px, 28vw, 140px); line-height:1; letter-spacing:-.03em; transition:border-color .25s, box-shadow .25s, color .25s; }
+#note .o { font-size:.3em; letter-spacing:0; color:var(--dim); font-weight:600; }
+body.ok #note { border-color:var(--accent); box-shadow:0 0 48px -12px var(--accent); }
+.far #note { color:var(--dim); }
+.meter { position:relative; height:64px; border-radius:12px;
+  background:repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 10%) 0 100%/100% 40% no-repeat; border-right:1px solid var(--line); }
+.meter .zone { position:absolute; left:47%; width:6%; top:0; bottom:0; background:var(--accent); opacity:.18; border-radius:4px; transition:background .25s; }
+.meter .mid { position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--dim); opacity:.5; }
+#needle { position:absolute; top:0; bottom:0; left:50%; width:3px; margin-left:-1.5px; border-radius:2px; background:var(--accent); transition:opacity .2s, background .25s; }
+.idle #needle { opacity:.25; }
+.scale { display:flex; justify-content:space-between; color:var(--dim); font-size:12px; margin-top:-12px; }
+#hint { text-align:center; font-size:22px; font-weight:600; color:var(--dim); min-height:1.4em; }
+body.ok #hint { color:var(--accent); }
+#cents { text-align:center; color:var(--dim); font-size:14px; min-height:1.4em; margin-top:-14px; font-variant-numeric:tabular-nums; }
+
+#strings { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; }
+.str { position:relative; padding:18px 0; border-radius:16px; font-weight:700; font-size:clamp(14px, 4.4vw, 20px); text-align:center;
+  -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+.str .chk { position:absolute; top:3px; right:6px; font-size:12px; color:var(--accent); opacity:0; }
+.str.done .chk { opacity:1; }
+.str.cur { border-color:var(--accent); }
+.str.lock { background:var(--accent); border-color:var(--accent); color:#0b0b0d; }
+.str.lock .chk { color:#0b0b0d; }
+
+#gate { position:absolute; inset:0; z-index:5; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; text-align:center; }
+#gate p { margin:0; color:var(--dim); max-width:28ch; }
+.big { background:var(--accent); color:#0b0b0d; border-color:var(--accent); font-weight:700; font-size:20px; padding:16px 36px; border-radius:999px; }
+
+.sheet { position:fixed; inset:0; z-index:10; display:flex; align-items:flex-end; justify-content:center; }
+.back { position:absolute; inset:0; background:rgba(0,0,0,.6); }
+.panel { position:relative; width:100%; max-width:520px; max-height:86vh; max-height:86dvh; display:flex; flex-direction:column; background:#101013; border:1px solid var(--line); border-bottom:0;
+  border-radius:24px 24px 0 0; padding:16px 16px calc(12px + env(safe-area-inset-bottom)); animation:up .22s ease-out; }
+@keyframes up { from { transform:translateY(40px); opacity:0; } }
+.view { display:flex; flex-direction:column; gap:10px; min-height:0; flex:1; }
+#list { overflow:auto; flex:1; min-height:120px; }
+#list h3 { margin:14px 4px 6px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.row { display:flex; gap:6px; margin-bottom:6px; }
+.pick { flex:1; text-align:left; display:flex; flex-direction:column; border-radius:12px; padding:8px 14px; }
+.pick small { color:var(--dim); }
+.pick[aria-current="true"] { border-color:var(--accent); }
+.mini { border-radius:12px; padding:8px 12px; font-size:14px; }
+.foot { display:flex; align-items:center; gap:12px; border-top:1px solid var(--line); padding-top:12px; }
+.foot input { flex:1; padding:0; accent-color:var(--accent); }
+.erow { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+.erow > span:first-child { flex:1; color:var(--dim); }
+.erow > span:nth-child(3) { width:3.5ch; text-align:center; font-weight:700; font-size:20px; }
+.erow button { width:44px; padding:8px 0; font-size:20px; }
+.acts { display:flex; gap:8px; margin-top:6px; }
+.acts button { flex:1; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<button id="tname" type="button" aria-haspopup="dialog"></button>
+<div id="offer" hidden><span id="otext"></span><button id="osave" type="button">Save</button><button id="odis" type="button">Dismiss</button></div>
+
+<main id="stage" class="idle">
+  <section id="disp">
+    <div id="note"><span id="nn">–</span><span class="o" id="no"></span></div>
+    <div class="meter" aria-hidden="true"><i class="zone"></i><i class="mid"></i><i id="needle"></i></div>
+    <div class="scale" aria-hidden="true"><span>-50</span><span>0</span><span>+50</span></div>
+    <div id="hint">Play a string</div>
+    <div id="cents"></div>
+  </section>
+  <div id="strings"></div>
+  <div id="gate"><p id="msg"></p><button id="go" class="big" type="button">Start tuning</button></div>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="back" id="back"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Tunings">
+    <div class="view" id="pickView">
+      <input id="q" type="search" placeholder="Search tunings" aria-label="Search tunings" autocomplete="off">
+      <button id="newt" type="button">+ New tuning</button>
+      <div id="list"></div>
+      <div class="foot"><label for="a4">A4</label><input id="a4" type="range" min="430" max="450" step="1"><span id="a4o"></span></div>
+    </div>
+    <div class="view" id="editView" hidden>
+      <input id="en" maxlength="40" placeholder="Tuning name" aria-label="Tuning name" autocomplete="off">
+      <div id="erows" style="overflow:auto"></div>
+      <div class="acts"><button id="esave" type="button">Save</button><button id="edel" type="button">Delete</button><button id="ecancel" type="button">Cancel</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// <core>
+// McLeod Pitch Method on a 2x-decimated buffer (cheap enough for ~20 Hz on a phone).
+function detectPitch(buf, sr) {
+  const n = buf.length >> 1, fs = sr / 2, x = new Float32Array(n);
+  let e = 0;
+  for (let i = 0; i < n; i++) { x[i] = (buf[2 * i] + buf[2 * i + 1]) / 2; e += x[i] * x[i]; }
+  if (Math.sqrt(e / n) < 0.004) return null;
+  const maxLag = Math.min(n >> 1, Math.floor(fs / 50)), nsdf = new Float32Array(maxLag + 1);
+  let m = 2 * e; // m(tau) = sum(x[j]^2 + x[j+tau]^2), updated incrementally
+  for (let t = 0; t <= maxLag; t++) {
+    if (t) m -= x[t - 1] * x[t - 1] + x[n - t] * x[n - t];
+    let r = 0;
+    for (let j = 0; j < n - t; j++) r += x[j] * x[j + t];
+    nsdf[t] = m > 0 ? 2 * r / m : 0;
+  }
+  // key maxima: highest point of each positive lobe after the first zero crossing
+  const peaks = [];
+  let t = 1;
+  while (t < maxLag && nsdf[t] > 0) t++;
+  while (t < maxLag) {
+    while (t < maxLag && nsdf[t] <= 0) t++;
+    let p = 0;
+    while (t < maxLag && nsdf[t] > 0) { if (!p || nsdf[t] > nsdf[p]) p = t; t++; }
+    if (p && fs / p < 800 && nsdf[p + 1] <= nsdf[p]) peaks.push(p);
+  }
+  if (!peaks.length) return null;
+  const top = Math.max(...peaks.map(p => nsdf[p]));
+  const p = peaks.find(q => nsdf[q] >= 0.9 * top);
+  const a = nsdf[p - 1], b = nsdf[p], c = nsdf[p + 1], d = a - 2 * b + c;
+  const s = d ? 0.5 * (a - c) / d : 0;
+  return { freq: fs / (p + s), clarity: b - 0.25 * (a - c) * s };
+}
+
+function selfTest() {
+  const out = [], kinds = ['sine', 'saw6', 'weak-fundamental'];
+  const synth = (f, sr, k) => {
+    const buf = new Float32Array(8192), w = 2 * Math.PI * f / sr;
+    for (let i = 0; i < buf.length; i++) {
+      const p = w * i;
+      let v = 0;
+      if (k === 0) v = Math.sin(p);
+      else if (k === 1) { for (let h = 1; h <= 6; h++) v += Math.sin(h * p) / h; v *= 0.4; }
+      else v = 0.1 * Math.sin(p) + 0.9 * Math.sin(2 * p + 0.7) + 0.7 * Math.sin(3 * p + 1.3);
+      buf[i] = 0.4 * v;
+    }
+    return buf;
+  };
+  for (const sr of [48000, 44100]) {
+    for (const f of [58.27, 82.41, 174.61, 329.63, 659.26]) {
+      for (let k = 0; k < 3; k++) {
+        const r = detectPitch(synth(f, sr, k), sr), c = r && 1200 * Math.log2(r.freq / f);
+        out.push(`${r && Math.abs(c) <= 2 ? 'PASS' : 'FAIL'} ${sr} Hz  ${f} Hz  ${kinds[k]}  ${r ? c.toFixed(2) + ' cents' : 'null'}`);
+      }
+    }
+    out.push(`${detectPitch(new Float32Array(8192), sr) === null ? 'PASS' : 'FAIL'} ${sr} Hz  silence -> null`);
+  }
+  return out;
+}
+// </core>
+
+(() => {
+if (/[?&]selftest\b/.test(location.search)) {
+  const lines = selfTest();
+  lines.forEach(l => console.log(l));
+  const pre = document.createElement('pre');
+  pre.textContent = lines.join('\n');
+  pre.style.cssText = 'padding:16px;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;overflow:auto;height:100%';
+  document.body.replaceChildren(pre);
+  return;
+}
+
+const $ = id => document.getElementById(id);
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+const SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const nm = (m, flats) => (flats ? FLAT : SHARP)[m % 12];
+const label = (m, flats) => nm(m, flats) + (Math.floor(m / 12) - 1);
+const toMidi = s => {
+  const p = /^([A-G])([#b]?)(\d)$/.exec(s);
+  return 12 * (+p[3] + 1) + { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[p[1]] + (p[2] === '#' ? 1 : p[2] === 'b' ? -1 : 0);
+};
+const PRESETS = [
+  ['Standard', 'Standard', 'E2 A2 D3 G3 B3 E4'],
+  ['Half Step Down', 'Standard', 'Eb2 Ab2 Db3 Gb3 Bb3 Eb4', 1],
+  ['Whole Step Down', 'Standard', 'D2 G2 C3 F3 A3 D4'],
+  ['C Standard', 'Standard', 'C2 F2 Bb2 Eb3 G3 C4', 1],
+  ['Drop D', 'Drop', 'D2 A2 D3 G3 B3 E4'],
+  ['Drop C#', 'Drop', 'C#2 G#2 C#3 F#3 A#3 D#4'],
+  ['Drop C', 'Drop', 'C2 G2 C3 F3 A3 D4'],
+  ['Drop B', 'Drop', 'B1 F#2 B2 E3 G#3 C#4'],
+  ['Double Drop D', 'Drop', 'D2 A2 D3 G3 B3 D4'],
+  ['DADGAD', 'Other', 'D2 A2 D3 G3 A3 D4'],
+  ['Open D', 'Open', 'D2 A2 D3 F#3 A3 D4'],
+  ['Open D Minor', 'Open', 'D2 A2 D3 F3 A3 D4'],
+  ['Open E', 'Open', 'E2 B2 E3 G#3 B3 E4'],
+  ['Open G', 'Open', 'D2 G2 D3 G3 B3 D4'],
+  ['Open A', 'Open', 'E2 A2 E3 A3 C#4 E4'],
+  ['Open C', 'Open', 'C2 G2 C3 G3 C4 E4'],
+  ['All Fourths', 'Other', 'E2 A2 D3 G3 C4 F4'],
+  ['FACGCE', 'Other', 'F2 A2 C3 G3 C4 E4'],
+  ['DAEAC#E', 'Other', 'D2 A2 E3 A3 C#4 E4'],
+  ['Angel', 'Other', 'Bb1 F2 C3 F3 F3 C4', 1]
+].map(([name, group, s, f], i) => ({ id: 'p' + i, name, group, notes: s.split(' ').map(toMidi), flats: !!f }));
+
+// Single validator for share URLs and localStorage: anything else is dropped.
+function clean(o) {
+  const n = o && o.notes;
+  if (!Array.isArray(n) || n.length !== 6 || !n.every(v => Number.isInteger(v) && v >= 33 && v <= 77)) return null;
+  return { id: String(o.id || ''), name: String(o.name || '').slice(0, 40) || 'Custom', notes: n.slice(), flats: o.flats === true };
+}
+
+let a4 = 440, custom = [], tuning = PRESETS[0], done = [], lock = -1, ed = null;
+let ctx, stream, src, analyser, timer = 0, busy = false, started = false;
+const buf = new Float32Array(8192);
+let hist = [], miss = 0, inSince = 0, fired = false, stick = -1, st = { active: false };
+let want = 0, disp = 0, toneNode = null, toneTimer = 0, toneUntil = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hz = m => a4 * 2 ** ((m - 69) / 12);
+const save = () => ls.set('gt.custom', JSON.stringify(custom));
+
+// ---------- UI ----------
+const sb = [...Array(6)].map((_, i) => {
+  const b = document.createElement('button'), k = document.createElement('span');
+  b.type = 'button'; b.className = 'str';
+  k.className = 'chk'; k.textContent = '✓'; k.setAttribute('aria-hidden', 'true');
+  b.append(document.createElement('span'), k);
+  let lp = 0, long = false;
+  const end = () => { clearTimeout(lp); if (long) stopTone(); };
+  b.addEventListener('pointerdown', () => { long = false; lp = setTimeout(() => { long = true; playTone(i); }, 450); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, end));
+  b.addEventListener('click', () => { if (long) { long = false; return; } setLock(lock === i ? -1 : i); });
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  $('strings').append(b);
+  return b;
+});
+
+function render() {
+  const a = st.active;
+  const m = a ? (st.far ? st.raw : tuning.notes[st.idx]) : lock >= 0 ? tuning.notes[lock] : null;
+  $('nn').textContent = m == null ? '–' : nm(m, tuning.flats);
+  $('no').textContent = m == null ? '' : Math.floor(m / 12) - 1;
+  $('stage').classList.toggle('far', a && st.far);
+  $('stage').classList.toggle('idle', !a);
+  const c = a ? st.cents : 0;
+  $('hint').textContent = !a ? 'Play a string' : st.far ? '' : c > 3 ? 'Tune down ↓' : c < -3 ? 'Tune up ↑' : fired ? 'In tune' : 'Hold steady';
+  $('cents').textContent = a ? (c > 0 ? '+' : '') + c.toFixed(0) + '¢' : '';
+  want = Math.max(-50, Math.min(50, c));
+  sb.forEach((b, i) => {
+    const t = label(tuning.notes[i], tuning.flats);
+    b.firstChild.textContent = t;
+    b.classList.toggle('done', !!done[i]);
+    b.classList.toggle('lock', lock === i);
+    b.classList.toggle('cur', lock < 0 && a && !st.far && st.idx === i);
+    b.setAttribute('aria-pressed', lock === i);
+    b.setAttribute('aria-label', `String ${6 - i}, ${t}${lock === i ? ', locked' : ''}${done[i] ? ', tuned' : ''}`);
+  });
+}
+
+function frame() {
+  disp += reduce ? want - disp : (want - disp) * 0.2;
+  $('needle').style.left = 50 + disp + '%';
+  requestAnimationFrame(frame);
+}
+
+function lose() {
+  hist.length = 0; miss = 0; inSince = 0; fired = false; stick = -1; st = { active: false };
+  document.body.classList.remove('ok');
+  render();
+}
+function setLock(v) { lock = v; lose(); }
+function setTuning(t) {
+  tuning = t; done = []; lock = -1;
+  $('tname').textContent = t.name + ' ▾';
+  if (t.id) ls.set('gt.sel', t.id);
+  lose();
+}
+
+// ---------- audio ----------
+function tick() {
+  if (performance.now() < toneUntil) return; // don't tune to our own reference tone
+  analyser.getFloatTimeDomainData(buf);
+  const r = detectPitch(buf, ctx.sampleRate);
+  if (!r || r.clarity < 0.8) { if (++miss >= 4 && st.active) lose(); return; }
+  miss = 0;
+  hist.push(r.freq);
+  if (hist.length > 5) hist.shift();
+  const f = hist.slice().sort((x, y) => x - y)[hist.length >> 1];
+  const cents = i => 1200 * Math.log2(f / hz(tuning.notes[i]));
+  const rank = i => Math.abs(cents(i)) + (done[i] ? 0.01 : 0); // tie on same note -> prefer unchecked
+  let i = lock;
+  if (i < 0) {
+    i = 0;
+    for (let k = 1; k < 6; k++) if (rank(k) < rank(i)) i = k;
+    if (stick >= 0 && tuning.notes[stick] === tuning.notes[i]) i = stick; // keep the string just tuned until it drifts
+  }
+  let c = cents(i), raw = 0;
+  const far = lock < 0 && Math.abs(c) > 400;
+  if (far) { raw = Math.round(69 + 12 * Math.log2(f / a4)); c = 1200 * Math.log2(f / hz(raw)); }
+  if (!far && Math.abs(c) <= 3) {
+    const now = performance.now();
+    inSince ||= now;
+    if (!fired && now - inSince >= 500) { fired = true; stick = i; done[i] = true; navigator.vibrate?.(10); click(); }
+  } else { inSince = 0; fired = false; stick = -1; }
+  st = { active: true, idx: i, cents: c, far, raw };
+  document.body.classList.toggle('ok', fired);
+  render();
+}
+
+function click() {
+  if (ctx.state !== 'running') return; // iOS Safari has no vibrate, so tick audibly
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.frequency.value = 1800;
+  g.gain.setValueAtTime(0.05, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
+  o.connect(g).connect(ctx.destination);
+  o.start(t); o.stop(t + 0.03);
+}
+
+function playTone(i) {
+  if (!ctx || ctx.state !== 'running') return;
+  stopTone();
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  // harmonics so low notes are audible on phone speakers
+  o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6), Float32Array.of(0, 1, 0.7, 0.5, 0.3, 0.2)));
+  o.frequency.value = hz(tuning.notes[i]);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.35, t + 0.04);
+  o.connect(g).connect(ctx.destination);
+  o.start(t);
+  toneNode = { o, g }; toneUntil = Infinity;
+  toneTimer = setTimeout(stopTone, 2000);
+}
+function stopTone() {
+  clearTimeout(toneTimer);
+  if (!toneNode) return;
+  const { o, g } = toneNode, t = ctx.currentTime;
+  toneNode = null;
+  g.gain.cancelScheduledValues(t);
+  g.gain.setValueAtTime(g.gain.value, t);
+  g.gain.linearRampToValueAtTime(0, t + 0.08);
+  o.stop(t + 0.1);
+  toneUntil = performance.now() + 400; // let the tone die out before listening again
+  lose();
+}
+
+function gate(msg, btn) {
+  $('gate').hidden = !msg && !btn;
+  $('msg').textContent = msg || '';
+  $('go').textContent = btn || '';
+}
+function stopMic() {
+  clearInterval(timer);
+  stopTone();
+  stream?.getTracks().forEach(t => t.stop());
+  src?.disconnect();
+  stream = src = null;
+  lose();
+}
+async function start() {
+  if (busy) return;
+  busy = true;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('no mic API (HTTPS required)');
+    ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume().catch(() => {}); // must be called inside the tap on iOS
+    stopMic();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (document.hidden) { stopMic(); return; }
+    src = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 8192;
+    src.connect(analyser);
+    // resume() can hang without a gesture on iOS, so don't wait on it forever
+    await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 500))]);
+    timer = setInterval(tick, 45);
+    started = true;
+    if (ctx.state === 'running') gate(); else gate('Audio is paused.', 'Tap to resume');
+  } catch {
+    stopMic();
+    gate('Microphone is blocked or unavailable. Allow mic access (the page must be served over HTTPS), then try again.', 'Try again');
+  } finally { busy = false; }
+}
+$('go').onclick = start;
+document.addEventListener('visibilitychange', () => {
+  if (!started) return;
+  if (document.hidden) { stopMic(); ctx.suspend().catch(() => {}); } else start();
+});
+
+// ---------- tuning picker ----------
+const sheet = $('sheet');
+function openSheet() { sheet.hidden = false; $('editView').hidden = true; $('pickView').hidden = false; $('q').value = ''; renderList(); }
+function closeSheet() { sheet.hidden = true; $('tname').focus(); }
+$('tname').onclick = openSheet;
+$('back').onclick = closeSheet;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+$('q').oninput = renderList;
+
+function mk(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
+
+function renderList() {
+  const q = $('q').value.trim().toLowerCase(), L = $('list');
+  L.replaceChildren();
+  const sec = (title, items, mine) => {
+    items = items.filter(t => !q || t.name.toLowerCase().includes(q));
+    if (!items.length) return;
+    L.append(mk('h3', title));
+    items.forEach(t => {
+      const r = mk('div', '', 'row'), b = mk('button', '', 'pick');
+      b.type = 'button';
+      b.append(mk('span', t.name), mk('small', t.notes.map(m => label(m, t.flats)).join(' ')));
+      if (tuning.id === t.id) b.setAttribute('aria-current', 'true');
+      b.onclick = () => { setTuning(t); closeSheet(); };
+      r.append(b);
+      if (mine) {
+        const e = mk('button', 'Edit', 'mini'), s = mk('button', 'Share', 'mini');
+        e.type = s.type = 'button';
+        e.onclick = () => openEditor(t);
+        s.onclick = () => share(t, s);
+        r.append(e, s);
+      }
+      L.append(r);
+    });
+  };
+  sec('My Tunings', custom, true);
+  ['Standard', 'Drop', 'Open', 'Other'].forEach(g => sec(g, PRESETS.filter(t => t.group === g)));
+  if (!L.children.length) L.append(mk('p', 'No matching tunings.'));
+}
+
+async function share(t, btn) {
+  const url = location.href.split(/[?#]/)[0] + '?' + new URLSearchParams({ t: t.name, n: t.notes.join(','), f: t.flats ? 1 : 0 });
+  try { await navigator.clipboard.writeText(url); btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Share'; }, 1500); }
+  catch { prompt('Copy this link', url); }
+}
+
+function openEditor(t) {
+  ed = { id: t ? t.id : '', notes: (t || tuning).notes.slice(), flats: (t || tuning).flats };
+  $('en').value = t ? t.name : '';
+  $('edel').hidden = !t;
+  $('pickView').hidden = true; $('editView').hidden = false;
+  const R = $('erows');
+  R.replaceChildren();
+  ed.notes.forEach((_, i) => {
+    const r = mk('div', '', 'erow'), v = mk('span', label(ed.notes[i], ed.flats));
+    const step = (d, sym, word) => {
+      const b = mk('button', sym);
+      b.type = 'button';
+      b.setAttribute('aria-label', `${word} string ${6 - i} a semitone`);
+      b.onclick = () => { ed.notes[i] = Math.min(77, Math.max(33, ed.notes[i] + d)); v.textContent = label(ed.notes[i], ed.flats); };
+      return b;
+    };
+    r.append(mk('span', 'String ' + (6 - i)), step(-1, '−', 'Lower'), v, step(1, '+', 'Raise'));
+    R.append(r);
+  });
+}
+$('newt').onclick = () => openEditor();
+$('ecancel').onclick = () => { $('editView').hidden = true; $('pickView').hidden = false; };
+$('esave').onclick = () => {
+  const t = clean({ id: ed.id || 'c' + Date.now().toString(36), name: $('en').value.trim(), notes: ed.notes, flats: ed.flats });
+  const k = custom.findIndex(c => c.id === t.id);
+  if (k >= 0) custom[k] = t; else custom.push(t);
+  save(); setTuning(t); closeSheet();
+};
+$('edel').onclick = () => {
+  if (!confirm('Delete this tuning?')) return;
+  custom = custom.filter(c => c.id !== ed.id);
+  save();
+  if (tuning.id === ed.id) setTuning(PRESETS[0]);
+  closeSheet();
+};
+
+$('a4').oninput = e => { a4 = +e.target.value; $('a4o').textContent = a4 + ' Hz'; ls.set('gt.a4', a4); };
+
+// ---------- init ----------
+{
+  const v = +ls.get('gt.a4');
+  if (v >= 430 && v <= 450) a4 = Math.round(v);
+  $('a4').value = a4; $('a4o').textContent = a4 + ' Hz';
+  try { custom = JSON.parse(ls.get('gt.custom') || '[]').map(clean).filter(Boolean); } catch { custom = []; }
+  const sel = ls.get('gt.sel');
+  setTuning([...custom, ...PRESETS].find(t => t.id === sel) || PRESETS[0]);
+
+  // share link: untrusted input, validated by clean(); query is stripped either way
+  const sp = new URLSearchParams(location.search);
+  if (sp.has('n')) {
+    const parts = sp.get('n').split(',');
+    const t = parts.every(p => /^\d{1,3}$/.test(p)) && clean({ name: sp.get('t'), notes: parts.map(Number), flats: sp.get('f') === '1' });
+    if (t) {
+      t.id = '';
+      setTuning(t);
+      $('otext').textContent = `Shared tuning "${t.name}" loaded.`;
+      $('offer').hidden = false;
+      $('osave').onclick = () => {
+        const s = { ...t, id: 'c' + Date.now().toString(36) };
+        custom.push(s); save(); setTuning(s); $('offer').hidden = true;
+      };
+      $('odis').onclick = () => { $('offer').hidden = true; };
+    }
+    history.replaceState(null, '', location.pathname);
+  }
+  gate('Your phone microphone listens to the string you pluck. Nothing is recorded or sent anywhere.', 'Start tuning');
+  requestAnimationFrame(frame);
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+})();
+</script>
+</body>
+</html>
