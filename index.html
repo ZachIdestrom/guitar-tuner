@@ -123,7 +123,7 @@ function detectPitch(buf, sr) {
   const n = buf.length >> 1, fs = sr / 2, x = new Float32Array(n);
   let e = 0;
   for (let i = 0; i < n; i++) { x[i] = (buf[2 * i] + buf[2 * i + 1]) / 2; e += x[i] * x[i]; }
-  if (Math.sqrt(e / n) < 0.004) return null;
+  if (Math.sqrt(e / n) < 0.001) return null; // low floor: iPhone mic is quiet with AGC off; clarity gate rejects noise
   const maxLag = Math.min(n >> 1, Math.floor(fs / 50)), nsdf = new Float32Array(maxLag + 1);
   let m = 2 * e; // m(tau) = sum(x[j]^2 + x[j+tau]^2), updated incrementally
   for (let t = 0; t <= maxLag; t++) {
@@ -171,6 +171,8 @@ function selfTest() {
         out.push(`${r && Math.abs(c) <= 2 ? 'PASS' : 'FAIL'} ${sr} Hz  ${f} Hz  ${kinds[k]}  ${r ? c.toFixed(2) + ' cents' : 'null'}`);
       }
     }
+    const q = detectPitch(synth(82.41, sr, 1).map(v => v * 0.01), sr); // fading note, ~-57 dBFS
+    out.push(`${q && Math.abs(1200 * Math.log2(q.freq / 82.41)) <= 2 ? 'PASS' : 'FAIL'} ${sr} Hz  82.41 Hz  quiet`);
     out.push(`${detectPitch(new Float32Array(8192), sr) === null ? 'PASS' : 'FAIL'} ${sr} Hz  silence -> null`);
   }
   return out;
@@ -303,11 +305,14 @@ function tick() {
   if (performance.now() < toneUntil) return; // don't tune to our own reference tone
   analyser.getFloatTimeDomainData(buf);
   const r = detectPitch(buf, ctx.sampleRate);
-  if (!r || r.clarity < 0.8) { if (++miss >= 4 && st.active) lose(); return; }
+  const med = () => hist.slice().sort((x, y) => x - y)[hist.length >> 1];
+  // hysteresis: a fading note stays tracked at lower clarity while it stays within a semitone of the last reading
+  const keep = r && st.active && r.clarity >= 0.55 && Math.abs(1200 * Math.log2(r.freq / med())) < 100;
+  if (!r || (r.clarity < 0.8 && !keep)) { if (++miss >= 9 && st.active) lose(); return; }
   miss = 0;
   hist.push(r.freq);
   if (hist.length > 5) hist.shift();
-  const f = hist.slice().sort((x, y) => x - y)[hist.length >> 1];
+  const f = med();
   const cents = i => 1200 * Math.log2(f / hz(tuning.notes[i]));
   const rank = i => Math.abs(cents(i)) + (done[i] ? 0.01 : 0); // tie on same note -> prefer unchecked
   let i = lock;
