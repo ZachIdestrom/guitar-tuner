@@ -238,6 +238,8 @@ let a4 = 440, custom = [], tuning = PRESETS[0], done = [], lock = -1, ed = null;
 let ctx, stream, src, analyser, timer = 0, busy = false, started = false;
 const buf = new Float32Array(8192);
 let hist = [], miss = 0, inSince = 0, fired = false, stick = -1, st = { active: false };
+let free = 0, recOn = false;
+const lv = [];
 let want = 0, disp = 0, toneNode = null, toneTimer = 0, toneUntil = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const hz = m => a4 * 2 ** ((m - 69) / 12);
@@ -304,19 +306,36 @@ function setTuning(t) {
 function tick() {
   if (performance.now() < toneUntil) return; // don't tune to our own reference tone
   analyser.getFloatTimeDomainData(buf);
+  let e = 0;
+  for (let k = 0; k < buf.length; k++) e += buf[k] * buf[k];
+  const rms = Math.sqrt(e / buf.length);
+  // a new pluck is louder than what came just before; only then may the reading jump to another note
+  if (lv.length && rms > 1.5 * Math.min(...lv)) free = 6; else free--;
+  lv.push(rms);
+  if (lv.length > 4) lv.shift();
   const r = detectPitch(buf, ctx.sampleRate);
   const med = () => hist.slice().sort((x, y) => x - y)[hist.length >> 1];
-  // hysteresis: a fading note stays tracked at lower clarity while it stays within a semitone of the last reading
-  const keep = r && st.active && r.clarity >= 0.55 && Math.abs(1200 * Math.log2(r.freq / med())) < 100;
-  if (!r || (r.clarity < 0.8 && !keep)) { if (++miss >= 9 && st.active) lose(); return; }
+  let fr = r && r.freq, near = false;
+  if (r && st.active) {
+    const m = med();
+    // fading string: overtones outlast the fundamental, so fold a 2x/3x/4x reading back down
+    if (free <= 0) for (const k of [2, 3, 4]) if (Math.abs(1200 * Math.log2(fr / k / m)) < 100) fr /= k;
+    near = Math.abs(1200 * Math.log2(fr / m)) < 150;
+  }
+  // hysteresis: a tracked note may fade to lower clarity; a jump needs a clean reading and a fresh pluck
+  const ok = r && (near ? r.clarity >= 0.55 : r.clarity >= 0.8 && (!st.active || free > 0));
+  if (!ok) { if (++miss >= 9 && st.active) lose(); return; }
+  if (!st.active) free = 6;
+  if (!near) hist.length = 0;
   miss = 0;
-  hist.push(r.freq);
+  hist.push(fr);
   if (hist.length > 5) hist.shift();
   const f = med();
   const cents = i => 1200 * Math.log2(f / hz(tuning.notes[i]));
   const rank = i => Math.abs(cents(i)) + (done[i] ? 0.01 : 0); // tie on same note -> prefer unchecked
   let i = lock;
-  if (i < 0) {
+  if (i < 0 && st.active && !st.far && free <= 0) i = st.idx; // same pluck, same string
+  else if (i < 0) {
     i = 0;
     for (let k = 1; k < 6; k++) if (rank(k) < rank(i)) i = k;
     if (stick >= 0 && tuning.notes[stick] === tuning.notes[i]) i = stick; // keep the string just tuned until it drifts
@@ -371,6 +390,25 @@ function stopTone() {
   lose();
 }
 
+// Debug aid (open with ?rec): records what the mic hears so detection can be tuned against real audio.
+function startRec() {
+  recOn = true;
+  const chunks = [], mr = new MediaRecorder(stream), b = mk('button', 'Stop recording');
+  b.type = 'button'; b.style.cssText = 'align-self:center;margin:4px';
+  $('tname').after(b);
+  mr.ondataavailable = e => chunks.push(e.data);
+  mr.onstop = () => {
+    const file = new File(chunks, 'tuner-rec.' + (mr.mimeType.includes('mp4') ? 'm4a' : 'webm'), { type: mr.mimeType });
+    b.textContent = 'Share recording';
+    b.onclick = () => {
+      if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
+      else { const a = mk('a', ''); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); }
+    };
+  };
+  b.onclick = () => mr.stop();
+  mr.start();
+}
+
 function gate(msg, btn) {
   $('gate').hidden = !msg && !btn;
   $('msg').textContent = msg || '';
@@ -394,6 +432,7 @@ async function start() {
     stopMic();
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (document.hidden) { stopMic(); return; }
+    if (/[?&]rec\b/.test(location.search) && !recOn) startRec();
     src = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 8192;
