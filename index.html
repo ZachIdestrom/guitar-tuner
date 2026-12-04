@@ -243,7 +243,7 @@ let ctx, stream, src, analyser, timer = 0, busy = false, started = false;
 const buf = new Float32Array(8192);
 let hist = [], miss = 0, inSince = 0, fired = false, stick = -1, st = { active: false };
 let capo = 0, tgt = []; // tgt = tuning notes shifted up by the capo fret
-let free = 0, cand = 0, candF = 1, recOn = false;
+let free = 0, cand = 0, candF = 1;
 const lv = [];
 let want = 0, disp = 0, toneNode = null, toneTimer = 0, toneUntil = 0;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -413,25 +413,6 @@ function stopTone() {
   lose();
 }
 
-// Debug aid (open with ?rec): records what the mic hears so detection can be tuned against real audio.
-function startRec() {
-  recOn = true;
-  const chunks = [], mr = new MediaRecorder(stream), b = mk('button', 'Stop recording');
-  b.type = 'button'; b.style.cssText = 'align-self:center;margin:4px';
-  $('tname').after(b);
-  mr.ondataavailable = e => chunks.push(e.data);
-  mr.onstop = () => {
-    const file = new File(chunks, 'tuner-rec.' + (mr.mimeType.includes('mp4') ? 'm4a' : 'webm'), { type: mr.mimeType });
-    b.textContent = 'Share recording';
-    b.onclick = () => {
-      if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
-      else { const a = mk('a', ''); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); }
-    };
-  };
-  b.onclick = () => mr.stop();
-  mr.start();
-}
-
 function gate(msg, btn) {
   $('gate').hidden = !msg && !btn;
   $('msg').textContent = msg || '';
@@ -455,7 +436,6 @@ async function start() {
     stopMic();
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (document.hidden) { stopMic(); return; }
-    if (/[?&]rec\b/.test(location.search) && !recOn) startRec();
     src = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 8192;
